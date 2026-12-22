@@ -1,0 +1,88 @@
+{
+  "configVersion": "v3",
+  "app": {
+    "appId": 1000123,
+    "appName": "CampusCare",
+    "appType": "app",
+    "version": {
+      "code": 5,
+      "name": "1.4.0"
+    },
+    "vender": "CampusCare",
+    "description": "心率、血氧、活动、睡眠与饮水记录",
+    "icon": "icon.png"
+  },
+  "runtime": {
+    "apiVersion": {
+      "compatible": "3.0",
+      "target": "3.0",
+      "minVersion": "3.0"
+    }
+  },
+  "permissions": [
+    "data:user.hd.step",
+    "device:os.local_storage",
+    "device:os.notification",
+    "data:user.hd.heart_rate",
+    "data:user.hd.spo2",
+    "data:user.hd.stress",
+    "data:user.hd.body_temp",
+    "data:user.hd.sleep",
+    "data:user.hd.calorie",
+    "data:user.hd.distance",
+    "data:user.hd.stand",
+    "data:user.hd.fat_burning",
+    "data:user.hd.pai",
+    "data:user.hd.workout"
+  ],
+  "targets": {
+    "gtr4": {
+      "module": {
+        "page": {
+          "pages": [
+            "page/index"
+          ]
+        }
+      },
+      "platforms": [
+        {
+          "deviceSource": 7930112
+        },
+        {
+          "deviceSource": 7930113
+        },
+        {
+          "deviceSource": 7864577
+        }
+      ],
+      "designWidth": 466
+    },
+    "gts4": {
+      "module": {
+        "page": {
+          "pages": [
+            "page/index"
+          ]
+        }
+      },
+      "platforms": [
+        {
+          "deviceSource": 7995648
+        },
+        {
+          "deviceSource": 7995649
+        }
+      ],
+      "designWidth": 390
+    }
+  },
+  "i18n": {
+    "zh-CN": {
+      "appName": "CampusCare"
+    },
+    "en-US": {
+      "appName": "CampusCare"
+    }
+  },
+  "defaultLanguage": "zh-CN"
+}
