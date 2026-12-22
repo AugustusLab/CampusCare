@@ -1,0 +1,43 @@
+name: Publish CampusCare Neo 1.4.0 Alpha
+on:
+  push:
+    branches: [release/neo-1.4.0-alpha]
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'Yeah-code666/CampusCare' && github.event.created
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 029c6d868e84532d1eb1f4200280bc336463b034
+          persist-credentials: false
+      - name: Verify and publish the tested files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '029c6d868e84532d1eb1f4200280bc336463b034'
+          test "$(git rev-parse HEAD^{tree})" = '582b7780e14547effa5fb449dd0a5cdeb57e986b'
+          cp CampusCareNeo/ZeppWatch/dist/CampusCare-1.4.0.zab .
+          cp 华米手表交互预览.html CampusCare-preview.html
+          echo '51f4ade16549d42111738b286e782c0c1b1bfbd0851373da47632485504843c6  CampusCare-1.4.0.zab' > SHA256SUMS.txt
+          echo '31c65c4933d7df941fed1b9b248532e2fdb396de895e6a8d06163ad39cf6bf17  CampusCare-preview.html' >> SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          unzip -t CampusCare-1.4.0.zab
+          cat > notes.md <<'NOTES'
+          ## CampusCare Neo 1.4.0 Alpha
+          本次测试版包含健康日历、历史趋势、按时段选择数据来源与手表离线备份。审查见 #4。
+
+          - 下载 Source code，解压并打开 `CampusCareNeo/CampusCareApp.xcodeproj`。需要 iOS 26.5 SDK 与 watchOS 支持。旧版工程仍在根目录，两者的本地数据不会自动互通。
+          - 下载 CampusCare-preview.html 可离线体验华米圆屏和方屏的模拟界面。
+          - CampusCare-1.4.0.zab 为 Amazfit GTR 4 和 GTS 4 开发测试包。安装需要兼容固件和开发者环境。
+
+          iPhone 与 Apple Watch 无签名构建、18 项本地模拟器测试及华米模拟检查通过。真机配对、后台补传、通知和长期存储仍需验证。华米自动同步需要小程序运行。请保留原始数据备份。
+          NOTES
+          if ! gh api repos/Yeah-code666/CampusCare/git/ref/tags/classic-before-neo >/dev/null 2>&1; then
+            gh api --method POST repos/Yeah-code666/CampusCare/git/refs -f ref=refs/tags/classic-before-neo -f sha=923e817a4d72cf0520489aa093b5663b320c5c2c
+          fi
+          gh release create v1.4.0-alpha --target 029c6d868e84532d1eb1f4200280bc336463b034 --prerelease --title 'CampusCare Neo 1.4.0 Alpha' --notes-file notes.md CampusCare-1.4.0.zab CampusCare-preview.html SHA256SUMS.txt
+          gh release view v1.4.0-alpha --json url,isPrerelease,targetCommitish,assets
