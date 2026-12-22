@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CampusCare · 华米手表交互预览</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f5f7;color:#19191d;font:16px -apple-system,BlinkMacSystemFont,sans-serif}main{max-width:900px;margin:auto;padding:40px 22px}h1{font-size:30px;margin:0 0 8px}p{color:#626267;line-height:1.6;margin:8px 0 28px}section{display:flex;gap:40px;align-items:center;justify-content:center;flex-wrap:wrap}article{text-align:center}h2{font-size:17px;font-weight:600} .frame{position:relative;margin:24px auto}.screen{position:absolute;top:0;left:0;transform-origin:top left;background:#000;overflow:hidden;box-shadow:0 0 0 6px #363639,0 0 0 8px #88888a}.screen>*{position:absolute;display:grid;place-items:center;font-family:inherit;line-height:1.1;font-variant-numeric:tabular-nums}button{cursor:pointer;border:0}button:active{filter:brightness(1.45)}footer{border-top:1px solid #ddd;padding-top:24px;margin-top:28px;display:flex;gap:18px;justify-content:center;flex-wrap:wrap}input{accent-color:#da235d;font:inherit;max-width:100px}
+</style>
+<main>
+<h1>CampusCare</h1><p>华米手表交互预览 · 各项读数均为模拟数据。点表顶「日历」切换月历和周历，左右滑动翻页，长按日期查看备份。点击左右箭头翻页，在饮水页可以撤销一杯。首页向左两次，点「模拟同步」可预览目标更新到 10,000 步、10 杯。</p>
+<section></section>
+<footer><label>模拟步数 <input id="count" type="number" min="0" max="99999" value="3286"></label><label><input id="denied" type="checkbox"> 模拟无读取权限</label></footer>
+</main>
+<script>
+const count=document.querySelector('#count')
+const denied=document.querySelector('#denied')
+function mount(name,width,height){
+  const article=document.createElement('article')
+  article.innerHTML='<h2>'+name+'</h2><div class="frame"><div class="screen"></div></div>'
+  document.querySelector('section').append(article)
+  const screen=article.querySelector('.screen')
+  function size(){
+    const scale=Math.min(.78,(innerWidth-72)/width)
+    Object.assign(screen.parentElement.style,{width:width*scale+'px',height:height*scale+'px'})
+    Object.assign(screen.style,{width:width+'px',height:height+'px',borderRadius:width===height?'50%':'76px',transform:'scale('+scale+')'})
+  }
+  size()
+  addEventListener('resize',size)
+  const GESTURE_LEFT=1,GESTURE_RIGHT=2
+  let gesture,downX,swipe=false
+  const onGesture=fn=>{gesture=fn},offGesture=()=>{gesture=null},notify=()=>{}
+  screen.style.touchAction='pan-y'
+  screen.onpointerdown=e=>{downX=e.clientX;swipe=false}
+  screen.onpointerup=e=>{if(gesture && Math.abs(e.clientX-downX)>32){swipe=true;gesture(e.clientX<downX?1:2)}}
+  const color=n=>'#'+n.toString(16).padStart(6,'0')
+  const ui={widget:{TEXT:'div',BUTTON:'button',FILL_RECT:'div'},align:{},prop:{TEXT:'text',MORE:'more',VISIBLE:'visible'},createWidget(tag,o){
+    const el=document.createElement(tag)
+    Object.assign(el.style,{left:o.x+'px',top:o.y+'px',width:o.w+'px',height:o.h+'px',fontSize:o.text_size+'px',color:color(o.color),padding:0,whiteSpace:"nowrap"})
+    if(o.text===undefined){
+      el.style.background=color(o.color)
+      el.style.borderRadius=o.radius+'px'
+    }
+    if(o.click_func){el.onclick=o.click_func;el.style.background=color(o.normal_color);el.style.borderRadius=o.radius+'px'}
+    let timer
+    function button(opts){
+      if(!opts.click_func)return
+      el.onclick=()=>{if(!swipe)opts.click_func()}
+      el.onpointerdown=()=>{if(opts.longpress_func)timer=setTimeout(opts.longpress_func,650)}
+      el.onpointerup=el.onpointerleave=el.onpointercancel=()=>clearTimeout(timer)
+      Object.assign(el.style,{left:opts.x+'px',top:opts.y+'px',width:opts.w+'px',height:opts.h+'px',fontSize:opts.text_size+'px',color:color(opts.color),background:color(opts.normal_color),borderRadius:opts.radius+'px'})
+    }
+    button(o)
+    el.textContent=o.text || ""
+    screen.append(el)
+    return {setProperty(key,value){
+      if(key==='visible')el.style.display=value?'grid':'none'
+      else if(key==='text')el.textContent=value
+      else if(value.text!==undefined){el.textContent=value.text;button(value)}
+      else if(o.text===undefined)el.style.background=color(value.color)
+      else el.style.color=color(value.color)
+    }}
+  }}
+  class Step {getCurrent(){if(denied.checked)throw Error();return Math.min(99999,Math.max(0,Math.floor(count.valueAsNumber)))}}
+  function mock(values){
+    return class {
+      constructor(){
+        for(const [method,value] of Object.entries(values)){
+          this[method]=()=>{if(denied.checked)throw Error();return value}
+        }
+      }
+    }
+  }
+  const sensors={
+    Step, HeartRate:mock({getLast:76}),
+    BloodOxygen:mock({getCurrent:{retCode:2,value:98}}), Stress:mock({getCurrent:{value:27}}),
+    BodyTemperature:mock({getCurrent:{current:34.6}}), Sleep:mock({getInfo:{totalTime:458,deepTime:93,score:84}}),
+    Calorie:mock({getCurrent:342}), Distance:mock({getCurrent:2430}), Stand:mock({getCurrent:7}),
+    FatBurning:mock({getCurrent:18}), Pai:mock({getTotal:74,getToday:12}),
+    Workout:mock({getStatus:{vo2Max:42,trainingLoad:57},getHistory:[{startTime:1,duration:1800}]}), Wear:mock({getStatus:1})
+  }
+  class LocalStorage {getItem(key){return localStorage.getItem(name+key)} setItem(key,value){localStorage.setItem(name+key,value)}}
+  const getDiskInfo=()=>({free:128*1048576})
+  const getDeviceInfo=()=>({width,height})
+  function Page(config){config.build();addEventListener('pagehide',()=>config.onDestroy())}
+  function setInterval(callback,delay){const rescan=()=>{for(let i=0;i<15;i++)callback()}
+    count.addEventListener('input',rescan)
+    denied.addEventListener('change',rescan)
+    return window.setInterval(callback,delay)}
+  function phoneLink(journal,changed){
+    let connected=false
+    function drain(){
+      while(journal.first()){
+        const p=journal.first(),ack=new Uint8Array(15)
+        ack.set([11,...journal.header(p).slice(1,11)])
+        new DataView(ack.buffer).setUint32(11,Math.floor(Date.now()/1000),true)
+        if(!journal.ack(p,ack)) break
+      }
+    }
+    return {tick(){if(connected && journal.first())drain()},syncNow(){connected=true;drain()},stop(){},tap(){
+      connected=!connected
+      if(connected){
+        drain()
+        const date=new Date(), packet=new Uint8Array(20), view=new DataView(packet.buffer)
+        packet[0]=2
+        view.setUint16(5,((date.getFullYear()-2000)<<9) | ((date.getMonth()+1)<<5) | date.getDate(),true)
+        view.setUint16(7,journal.change(date,0),true)
+        packet.set([16,39,10,200,0,194,1,9,255,255,127],9)
+        journal.accept(packet,0,date)
+      }
+      changed()
+    }, info(){return {message:connected?'模拟目标已更新':'模拟手机同步',action:connected?'停止':'模拟同步'}}}
+  }
+  /* WATCH_CODE */
+}
+mount('Amazfit GTR 4',466,466)
+mount('Amazfit GTS 4',390,450)
+</script>
+</html>
