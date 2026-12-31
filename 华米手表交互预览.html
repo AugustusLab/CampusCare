@@ -1,0 +1,830 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CampusCare · 华米手表交互预览</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f5f7;color:#19191d;font:16px -apple-system,BlinkMacSystemFont,sans-serif}main{max-width:900px;margin:auto;padding:40px 22px}h1{font-size:30px;margin:0 0 8px}p{color:#626267;line-height:1.6;margin:8px 0 28px}section{display:flex;gap:40px;align-items:center;justify-content:center;flex-wrap:wrap}article{text-align:center}h2{font-size:17px;font-weight:600} .frame{position:relative;margin:24px auto}.screen{position:absolute;top:0;left:0;transform-origin:top left;background:#000;overflow:hidden;box-shadow:0 0 0 6px #363639,0 0 0 8px #88888a}.screen>*{position:absolute;display:grid;place-items:center;font-family:inherit;line-height:1.1;font-variant-numeric:tabular-nums}button{cursor:pointer;border:0}button:active{filter:brightness(1.45)}footer{border-top:1px solid #ddd;padding-top:24px;margin-top:28px;display:flex;gap:18px;justify-content:center;flex-wrap:wrap}input{accent-color:#da235d;font:inherit;max-width:100px}
+</style>
+<main>
+<h1>CampusCare</h1><p>华米手表交互预览 · 各项读数均为模拟数据。点表顶「日历」切换月历和周历，左右滑动翻页，长按日期查看备份。点击左右箭头翻页，在饮水页可以撤销一杯。首页向左两次，点「模拟同步」可预览目标更新到 10,000 步、10 杯。</p>
+<section></section>
+<footer><label>模拟步数 <input id="count" type="number" min="0" max="99999" value="3286"></label><label><input id="denied" type="checkbox"> 模拟无读取权限</label></footer>
+</main>
+<script>
+const count=document.querySelector('#count')
+const denied=document.querySelector('#denied')
+function mount(name,width,height){
+  const article=document.createElement('article')
+  article.innerHTML='<h2>'+name+'</h2><div class="frame"><div class="screen"></div></div>'
+  document.querySelector('section').append(article)
+  const screen=article.querySelector('.screen')
+  function size(){
+    const scale=Math.min(.78,(innerWidth-72)/width)
+    Object.assign(screen.parentElement.style,{width:width*scale+'px',height:height*scale+'px'})
+    Object.assign(screen.style,{width:width+'px',height:height+'px',borderRadius:width===height?'50%':'76px',transform:'scale('+scale+')'})
+  }
+  size()
+  addEventListener('resize',size)
+  const GESTURE_LEFT=1,GESTURE_RIGHT=2
+  let gesture,downX,swipe=false
+  const onGesture=fn=>{gesture=fn},offGesture=()=>{gesture=null},notify=()=>{}
+  screen.style.touchAction='pan-y'
+  screen.onpointerdown=e=>{downX=e.clientX;swipe=false}
+  screen.onpointerup=e=>{if(gesture && Math.abs(e.clientX-downX)>32){swipe=true;gesture(e.clientX<downX?1:2)}}
+  const color=n=>'#'+n.toString(16).padStart(6,'0')
+  const ui={widget:{TEXT:'div',BUTTON:'button',FILL_RECT:'div'},align:{},prop:{TEXT:'text',MORE:'more',VISIBLE:'visible'},createWidget(tag,o){
+    const el=document.createElement(tag)
+    Object.assign(el.style,{left:o.x+'px',top:o.y+'px',width:o.w+'px',height:o.h+'px',fontSize:o.text_size+'px',color:color(o.color),padding:0,whiteSpace:"nowrap"})
+    if(o.text===undefined){
+      el.style.background=color(o.color)
+      el.style.borderRadius=o.radius+'px'
+    }
+    if(o.click_func){el.onclick=o.click_func;el.style.background=color(o.normal_color);el.style.borderRadius=o.radius+'px'}
+    let timer
+    function button(opts){
+      if(!opts.click_func)return
+      el.onclick=()=>{if(!swipe)opts.click_func()}
+      el.onpointerdown=()=>{if(opts.longpress_func)timer=setTimeout(opts.longpress_func,650)}
+      el.onpointerup=el.onpointerleave=el.onpointercancel=()=>clearTimeout(timer)
+      Object.assign(el.style,{left:opts.x+'px',top:opts.y+'px',width:opts.w+'px',height:opts.h+'px',fontSize:opts.text_size+'px',color:color(opts.color),background:color(opts.normal_color),borderRadius:opts.radius+'px'})
+    }
+    button(o)
+    el.textContent=o.text || ""
+    screen.append(el)
+    return {setProperty(key,value){
+      if(key==='visible')el.style.display=value?'grid':'none'
+      else if(key==='text')el.textContent=value
+      else if(value.text!==undefined){el.textContent=value.text;button(value)}
+      else if(o.text===undefined)el.style.background=color(value.color)
+      else el.style.color=color(value.color)
+    }}
+  }}
+  class Step {getCurrent(){if(denied.checked)throw Error();return Math.min(99999,Math.max(0,Math.floor(count.valueAsNumber)))}}
+  function mock(values){
+    return class {
+      constructor(){
+        for(const [method,value] of Object.entries(values)){
+          this[method]=()=>{if(denied.checked)throw Error();return value}
+        }
+      }
+    }
+  }
+  const sensors={
+    Step, HeartRate:mock({getLast:76}),
+    BloodOxygen:mock({getCurrent:{retCode:2,value:98}}), Stress:mock({getCurrent:{value:27}}),
+    BodyTemperature:mock({getCurrent:{current:34.6}}), Sleep:mock({getInfo:{totalTime:458,deepTime:93,score:84}}),
+    Calorie:mock({getCurrent:342}), Distance:mock({getCurrent:2430}), Stand:mock({getCurrent:7}),
+    FatBurning:mock({getCurrent:18}), Pai:mock({getTotal:74,getToday:12}),
+    Workout:mock({getStatus:{vo2Max:42,trainingLoad:57},getHistory:[{startTime:1,duration:1800}]}), Wear:mock({getStatus:1})
+  }
+  class LocalStorage {getItem(key){return localStorage.getItem(name+key)} setItem(key,value){localStorage.setItem(name+key,value)}}
+  const getDiskInfo=()=>({free:128*1048576})
+  const getDeviceInfo=()=>({width,height})
+  function Page(config){config.build();addEventListener('pagehide',()=>config.onDestroy())}
+  function setInterval(callback,delay){const rescan=()=>{for(let i=0;i<15;i++)callback()}
+    count.addEventListener('input',rescan)
+    denied.addEventListener('change',rescan)
+    return window.setInterval(callback,delay)}
+  function phoneLink(journal,changed){
+    let connected=false
+    function drain(){
+      while(journal.first()){
+        const p=journal.first(),ack=new Uint8Array(15)
+        ack.set([11,...journal.header(p).slice(1,11)])
+        new DataView(ack.buffer).setUint32(11,Math.floor(Date.now()/1000),true)
+        if(!journal.ack(p,ack)) break
+      }
+    }
+    return {tick(){if(connected && journal.first())drain()},syncNow(){connected=true;drain()},stop(){},tap(){
+      connected=!connected
+      if(connected){
+        drain()
+        const date=new Date(), packet=new Uint8Array(20), view=new DataView(packet.buffer)
+        packet[0]=2
+        view.setUint16(5,((date.getFullYear()-2000)<<9) | ((date.getMonth()+1)<<5) | date.getDate(),true)
+        view.setUint16(7,journal.change(date,0),true)
+        packet.set([16,39,10,200,0,194,1,9,255,255,127],9)
+        journal.accept(packet,0,date)
+      }
+      changed()
+    }, info(){return {message:connected?'模拟目标已更新':'模拟手机同步',action:connected?'停止':'模拟同步'}}}
+  }
+  // One storage write commits the displayed total and its corresponding offline event.
+function syncJournal(store,readSpace) {
+  const key = 'campus-sync-v1'
+  const day = d => d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate()
+  function freeSpace(){
+    try {
+      const n=readSpace()
+      if(Number.isFinite(n)&&n>=0)return n
+    }catch(_){}
+    return null
+  }
+  const DAY = 86400000
+  let cached, generation = 0, size = 0, firstPacket
+  const stamp = p => (p[1]+256*p[2]+65536*p[3]+16777216*p[4])*1000
+  function checksum(raw) {
+    let n = 0
+    for (let i=0;i<raw.length;i++) n = ((n<<5)-n+raw.charCodeAt(i))|0
+    return n
+  }
+  function metadata(s,p,date) {
+    const tag = p.join()
+    if (!s.meta[tag]) s.meta[tag] = {id:Array.from({length:8},()=>Math.floor(Math.random()*256)),
+      version:1,day:day(date),offset:-date.getTimezoneOffset(),goals:s.goals}
+    return s.meta[tag]
+  }
+  function load() {
+    if (cached) return JSON.parse(cached)
+    let seen = false
+    for (const suffix of ['.0','.1']) {
+      const text = store.getItem(key+suffix)
+      if (!text) continue
+      seen = true
+      try {
+        const [seq,hash,raw] = JSON.parse(text)
+        if (seq>generation && checksum(raw)===hash) {
+          JSON.parse(raw)
+          generation=seq; cached=raw; size=raw.length; firstPacket=undefined
+        }
+      } catch (_) {}
+    }
+    if (cached) return JSON.parse(cached)
+    if (seen) throw Error('Damaged journal')
+    const text = store.getItem(key)
+    const s = text ? JSON.parse(text) : {cups:{},queue:[],samples:{},goals:{steps:8000,cups:8,ml:250,sleep:480,exercise:30}}
+    if (!s || !Array.isArray(s.queue) || !s.cups || !s.goals || !s.samples) throw Error('Malformed journal')
+    s.days=30; s.policy=0; s.meta={}; s.history=[]; s.targets={}
+    for (const p of s.queue.concat(Object.values(s.samples))) metadata(s,p,new Date(stamp(p)))
+    if (text) commit(s)
+    return s
+  }
+  function commit(state) {
+    const raw = JSON.stringify(state)
+    if (cached===raw) return
+    const seq = generation+1, target=key+'.'+(seq%2)
+    const value = JSON.stringify([seq,checksum(raw),raw])
+    store.setItem(target,value)
+    if (store.getItem(target)!==value) throw Error('Storage unavailable')
+    generation=seq; cached=raw; size=raw.length; firstPacket=undefined
+  }
+  function retention(days,policy=Math.floor(Date.now()/1000)) {
+    if (!Number.isInteger(days)||days<1||days>365) throw Error('Invalid retention')
+    const s=load()
+    if (policy<s.policy || (s.days===days && s.policy===policy)) return
+    s.days=days; s.policy=policy
+    commit(s)
+  }
+  function settings() {
+    const s=load()
+    return [12,...bytes(s.days,2),...bytes(s.policy,4)]
+  }
+  function state(now=Date.now()) {
+    const s=load()
+    const packets=s.queue.concat(Object.values(s.samples))
+    const oldest=packets.reduce((min,p)=>Math.min(min,stamp(p)),now)
+    const age=Math.floor((now-oldest)/DAY)
+    const free=freeSpace(),low=free!==null && free<Math.max(2*1024*1024,size*3)
+    return {free,low,days:s.days,last:s.last,pending:packets.length,age,size,backups:s.history.length,
+      remind:(age>=7 || low) && now>=(s.snooze||0)}
+  }
+  function snooze(now=Date.now()) { const s=load(); s.snooze=now+DAY; commit(s) }
+  function cleanup(now=Date.now(),trusted=false,manual=false) {
+    const s=load()
+    if (trusted && (!s.trusted || Math.abs(now-s.trusted)>240000)) s.trusted=now
+    // Never expire backups on an unverified jump in the watch clock.
+    if (!manual && (!s.trusted || Math.abs(s.trusted-now)>300000)) return
+    const before=s.history.length
+    s.history=manual?[]:s.history.filter(row=>row.at+s.days*DAY>now)
+    const keep={}
+    for(const p of s.queue.concat(Object.values(s.samples))) keep[s.meta[p.join()].day]=true
+    for(const row of s.history) keep[row.meta.day]=true
+    if (before!==s.history.length) {
+      for(const k of Object.keys(s.cups)) if(!keep[k] && Number(k)!==day(new Date(now))) delete s.cups[k]
+      for(const k of Object.keys(s.targets)) if(!keep[k]) delete s.targets[k]
+    }
+    commit(s)
+  }
+  function revise(packet) {
+    const v=new DataView(packet.buffer,packet.byteOffset,packet.byteLength)
+    const day=v.getUint32(1,true),version=v.getUint32(5,true),stamp=v.getUint32(9,true)+4294967296*v.getUint16(13,true)
+    const cups=v.getUint16(15,true),sleep=v.getUint16(17,true)
+    const s=load()
+    if(!s.revisions)s.revisions={}
+    if(!version || !stamp || (s.revisions[day] && stamp<s.revisions[day].stamp))return false
+    s.revisions[day]={version,stamp,cups,sleep}
+    commit(s)
+    return true
+  }
+  function range() { const s=load();return date=>daily(date,s) }
+  function daily(date,s=load()) {
+    const d=day(date)
+    const rows=s.history.filter(row=>row.meta.day===d)
+    const pending=s.queue.concat(Object.values(s.samples)).filter(p=>s.meta[p.join()].day===d)
+    const data={cups:s.cups[d],goals:s.targets[d]||s.goals,pending:pending.length,count:rows.length}
+    if (rows.length) data.deadline=Math.min(...rows.map(r=>r.at+s.days*DAY))
+    const samples=rows.map(r=>r.p).concat(pending).filter(p=>p[0]===5).sort((a,b)=>stamp(a)-stamp(b))
+    for (const p of samples) {
+      data.time=stamp(p)
+      for(const [name,i,n] of [['steps',5,4],['pulse',9,1],['oxygen',10,1],['sleep',11,2],['stress',13,1],['energy',14,2],['distance',16,4]]) {
+        const v=p.slice(i,i+n).reduceRight((x,y)=>x*256+y,0)
+        if(v!==256**n-1) data[name]=v
+      }
+    }
+    const details=rows.map(r=>r.meta).concat(pending.map(p=>s.meta[p.join()])).filter(m=>m.extra)
+    for(const {extra:x} of details) {
+      if (x[1]+256*x[2]!==65535) data.exercise=x[1]+256*x[2]
+      if (x[3]!==255) data.standing=x[3]
+      if (x[6]+256*x[7]!==65535) data.temperature=(x[6]+256*x[7])/100
+    }
+    const edit=s.revisions && s.revisions[d]
+    if(edit){
+      if(edit.cups!==65535)data.cups=edit.cups
+      if(edit.sleep!==65535)data.sleep=edit.sleep
+      data.version=edit.version
+    }
+    return data
+  }
+  function bytes(n, size) {
+    const value = Number.isFinite(n) && n >= 0 ? Math.round(n) : -1
+    return Array.from({ length:size }, (_, i) => (value >>> (8 * i)) & 255)
+  }
+  function change(date, delta) {
+    const state = load()
+    const id = day(date)
+    const oldKey = ['cups',date.getFullYear(),date.getMonth()+1,date.getDate()].join('-')
+    const previous = state.cups[id] == null ? Number(store.getItem(oldKey) || 0) : state.cups[id]
+    if (!Number.isSafeInteger(previous) || previous < 0 || ![-1,0,1].includes(delta)) throw Error('Invalid cups')
+    const next = Math.max(0, previous + delta)
+    if (next !== previous) {
+      state.cups[id] = next
+      const seconds = Math.floor(date.getTime()/1000)
+      const unique = [...bytes(seconds,4), ...bytes(date.getMilliseconds(),2),
+        ...Array.from({length:9}, () => Math.floor(Math.random()*256))]
+      state.queue.push([delta === 1 ? 3 : 4, ...bytes(seconds,4), ...unique])
+      metadata(state,state.queue[state.queue.length-1],date)
+      state.targets[id]=state.goals
+      commit(state)
+    }
+    return next
+  }
+  function capture(date, data) {
+    const state = load()
+    const id = Math.floor(date.getTime()/900000)
+    const fields = [...bytes(data.steps,4), ...bytes(data.pulse,1), ...bytes(data.oxygen,1),
+      ...bytes(data.sleep,2), ...bytes(data.stress,1), ...bytes(data.energy,2), ...bytes(data.distance,4)]
+    const extra=[17,...bytes(data.exercise,2),...bytes(data.standing,1),...bytes(data.deep,2),
+      ...bytes(data.temperature==null?null:data.temperature*100,2),...bytes(data.pai,2),
+      ...bytes(data.quality,1),...bytes(data.burning,2),...bytes(data.vo2,2),...bytes(data.load,2)]
+    if (fields.every(b => b === 255) && extra.slice(1).every(b=>b===255)) return
+    const old = state.lastSample && Math.floor(stamp(state.lastSample)/900000)===id ? state.lastSample : null
+    if (old && old.slice(5).join() === fields.join() && state.lastExtra===extra.join()) return
+    const packet = [5,...bytes(Math.floor(date.getTime()/1000),4),...fields]
+    if(state.meta[packet.join()]) return
+    const meta=metadata(state,packet,date)
+    meta.extra=extra
+    state.lastExtra=extra.join()
+    state.samples[meta.id.join('-')]=packet
+    state.lastSample=packet
+    state.targets[day(date)]=state.goals
+    commit(state)
+  }
+  function first() {
+    if(firstPacket!==undefined)return firstPacket||undefined
+    const state=load()
+    firstPacket=state.queue[0] || Object.values(state.samples).sort((a,b)=>stamp(a)-stamp(b))[0] || null
+    return firstPacket||undefined
+  }
+  function extra(p) {return load().meta[p.join()].extra}
+  function header(p) {
+    const s=load(), m=s.meta[p.join()]
+    const space=freeSpace()
+    return [10,...m.id,...bytes(m.version,2),...bytes(m.offset+1440,2),
+      ...bytes(Math.min(65535,s.queue.length+Object.keys(s.samples).length),2),...bytes(Math.min(65535,Math.ceil(size/1024)),2),...bytes(space===null?null:Math.min(65534,Math.floor(space/1048576)),2),p[0]]
+  }
+  function ack(packet,receipt) {
+    const state=load(), m=state.meta[packet.join()]
+    if(!m || !receipt || receipt.length!==15 || receipt[0]!==11 ||
+        header(packet).slice(1,11).join()!==Array.from(receipt.slice(1,11)).join()) return false
+    const at=stamp([0,...receipt.slice(11)])
+    if (at<1577836800000 || at>Date.now()+120000) return false
+    state.last=Math.max(at,state.last||0)
+    state.history.push({p:packet,meta:m,at})
+    delete state.meta[packet.join()]
+    if (packet[0] === 5) {
+      for (const id of Object.keys(state.samples)) {
+        if (state.samples[id].join() === packet.join()) delete state.samples[id]
+      }
+    } else if (state.queue.length && state.queue[0].join() === packet.join()) {
+      state.queue.shift()
+    }
+    commit(state)
+    return true
+  }
+  function accept(packet, code, date) {
+    if (packet.length !== 20 || packet[0] !== 2) return false
+    const view = new DataView(packet.buffer, packet.byteOffset, packet.byteLength)
+    const u16 = i => view.getUint16(i, true)
+    const packed = ((date.getFullYear()-2000)<<9) | ((date.getMonth()+1)<<5) | date.getDate()
+    if (view.getUint32(1,true) !== code || u16(5) !== packed) return false
+    const goals = { steps:u16(9), cups:packet[11], ml:u16(12), sleep:u16(14), exercise:packet[16]*5 }
+    if (goals.steps < 500 || goals.steps > 60000 || goals.cups < 1 || goals.cups > 24 ||
+        goals.ml < 50 || goals.ml > 1000 || goals.sleep < 60 || goals.sleep > 960 ||
+        goals.exercise < 5 || goals.exercise > 300) return false
+    const state = load()
+    state.goals = goals
+    state.targets[day(date)]=goals
+    const total = u16(17) + (packet[19] & 127)*65536
+    state.phone = {day: day(date), steps: total > 500000 ? null : total, selected:(packet[19] & 128) !== 0}
+    // A tap can race the read. Keep local edits until their acknowledgements arrive.
+    if (!state.queue.length) state.cups[day(date)] = u16(7)
+    commit(state)
+    return true
+  }
+  function phoneSteps(date) {
+    const phone = load().phone
+    return phone && phone.day === day(date) ? phone.steps : null
+  }
+  function selected(date) {
+    const phone = load().phone
+    return phone && phone.day === day(date) && phone.selected
+  }
+  function pairing(value) {
+    if (value === undefined) return load().pairing
+    const state = load()
+    state.pairing = value
+    commit(state)
+  }
+  return {clearSynced:()=>cleanup(Date.now(),false,true),extra,revise,range,retention,settings,header,state,daily,cleanup,snooze,pairing, selected, change, capture, first, ack, accept, phoneSteps, goals: () => load().goals}
+}
+
+
+
+function calendarScreen(width,height,journal,link,leave) {
+  const cx=width/2, round=width===height, dy=round?10:0
+  const widgets=[]
+  let count=0, page='month', week=false, focus=new Date(), metric=0, draft, hold=0
+  const accent=0x86d5ff, grey=0x262831, muted=0x979ca9
+  const colors=[0xffab4d,0x52b4ff,0xc195ff,0xf86276,0x56de8b]
+  const fields=['steps','cups','sleep','pulse','exercise'], names=['步数','饮水','睡眠','心率','运动']
+  const format=d=>(d.getMonth()+1)+'月'+d.getDate()+'日'
+  const number=(v,s='')=>v==null?'—':v+s
+  function box(x,y,w,h,text,fn,color=0xffffff,bg=grey,font=22,long) {
+    const option={x:Math.round(cx+x),y:dy+y,w,h,radius:Math.min(18,Math.floor(h/3)),text,text_size:font,color,
+      normal_color:bg,press_color:fn?0x354b66:bg,
+      click_func:()=>{if(fn&&Date.now()>=hold) safe(fn)},
+      longpress_func:()=>{if(long){hold=Date.now()+600;safe(long)}}}
+    let widget=widgets[count]
+    if (!widget) {widget=ui.createWidget(ui.widget.BUTTON,option);widgets.push(widget)}
+    else { widget.setProperty(ui.prop.MORE,option); widget.setProperty(ui.prop.VISIBLE,true) }
+    count++
+  }
+  function safe(fn) {
+    try { fn() } catch(_) { page='error'; draw() }
+  }
+  function show(next) { page=next; draw() }
+  function hide() { widgets.forEach(w=>w.setProperty(ui.prop.VISIBLE,false)) }
+  function close() { hide(); leave() }
+  function move(delta) {
+    if(page==='settings') { draft=Math.min(365,Math.max(1,draft+delta)); draw(); return }
+    if(page==='backup'||page==='error'||page==='confirm'||page==='delete') return
+    const d=new Date(focus.getTime())
+    if(page==='detail'||week) d.setDate(d.getDate()+delta*(page==='detail'?1:7))
+    else { d.setDate(1); d.setMonth(d.getMonth()+delta) }
+    focus=d>new Date()?new Date():d
+    draw()
+  }
+  function backup() {
+    const s=journal.state(), row=journal.daily(focus)
+    box(-102,28,204,41,'手表备份',null,accent,0,27)
+    box(-152,77,304,43,'待传 '+s.pending+' 条   ·   '+s.age+' 天',null,s.age>=7?0xffb15b:0xffffff)
+    box(-162,126,324,34,'最近同步  '+(s.last?format(new Date(s.last))+' '+new Date(s.last).toTimeString().slice(0,5):'暂无'),null,muted,0,20)
+    const space=s.free===null?'空闲未知':(s.low?'空间不足 ':'剩余 ')+Math.floor(s.free/1048576)+' MB'
+    box(-170,163,340,34,'约 '+Math.ceil(s.size/1024)+' KB · '+space,null,s.low?0xff947d:muted,0,19)
+    box(-180,200,360,44,format(focus)+' 待传 '+row.pending+' / 已存 '+row.count,null,0xffffff,grey,21)
+    box(-163,248,326,34,row.deadline?'最早 '+Math.max(0,Math.ceil((row.deadline-Date.now())/86400000))+' 天后到期':'未确认记录不会清理',null,accent,0,20)
+    box(-152,285,304,46,'同步后保留 '+s.days+' 天  ›',()=>{draft=s.days;show('settings')},accent)
+    box(-147,338,142,48,'立即同步',()=>{link.syncNow();hide();leave(true)},0xffffff,0x006798)
+    box(5,338,142,48,'明天提醒',()=>{journal.snooze();show('month')})
+    box(-74,391,148,35,'返回日历',()=>show('month'),muted,0,20)
+  }
+  function settings() {
+    box(-102,38,204,42,'保留期限',null,accent,0,26)
+    const presets=[7,30,90,180,365]
+    presets.forEach((n,i)=>box(-144+(i%3)*98,98+Math.floor(i/3)*58,92,50,n+'天',()=>{draft=n;draw()},n===draft?accent:0xffffff))
+    box(52,156,92,50,'清理',()=>show('delete'),0xffadab)
+    box(-151,236,74,56,'−',()=>move(-1))
+    box(-70,236,140,56,draft+' 天',null,accent,0,26)
+    box(77,236,74,56,'+',()=>move(1))
+    box(-154,304,308,43,'缩短后可能清理到期备份',null,muted,0,19)
+    box(-122,353,116,49,'取消',()=>show('backup'))
+    box(6,353,116,49,page==='confirm'?'确认':'应用',()=>{
+      if(page!=='confirm') return show('confirm')
+      journal.retention(draft);show('backup')
+    },0xffffff,0x006798)
+  }
+  function detail() {
+    const d=journal.daily(focus)
+    box(-102,32,204,45,format(focus),null,accent,0,27)
+    const rows=[['步数',number(d.steps)+' / '+d.goals.steps],['饮水',number(d.cups,' 杯')+' · '+number(d.cups==null?null:d.cups*d.goals.ml,' mL')],
+      ['睡眠',number(d.sleep,' 分钟')],['心率',number(d.pulse,' 次/分')],['血氧',number(d.oxygen,'%')+'   压力 '+number(d.stress)],
+      ['活动',number(d.energy,' kcal')+'   '+number(d.distance,' m')]]
+    rows.push(['运动',number(d.exercise,' 分')+'   站立 '+number(d.standing,' 时')],['体表温度',number(d.temperature,'℃')])
+    rows.forEach(([k,v],i)=>box(-153,84+i*32,306,30,k+'   '+v,null,i<4?colors[i]:i===6?colors[4]:0xeeeeee,grey,19))
+    box(-146,345,138,48,'返回',()=>show('month'))
+    box(8,345,138,48,'备份',()=>show('backup'),accent)
+  }
+  function calendar() {
+    const pitch=round?47:53, h=round?38:40
+    box(-103,19,206,42,focus.getFullYear()+'年'+(focus.getMonth()+1)+'月',()=>{focus=new Date();draw()},0xffffff,0,26)
+    box(-155,64,96,37,week?'月历':'周历',()=>{week=!week;draw()},accent)
+    box(-50,64,100,37,names[metric],()=>{metric=(metric+1)%fields.length;draw()},colors[metric])
+    box(59,64,96,37,'今天',()=>{focus=new Date();draw()},accent)
+    const first=new Date(focus.getTime())
+    if(!week) first.setDate(1)
+    first.setDate(first.getDate()-(first.getDay()+6)%7)
+    const today=new Date()
+    const batch=journal.range()
+    for(let i=0;i<7;i++) box((i-3.5)*pitch,104,pitch-2,23,'一二三四五六日'[i],null,muted,0,16)
+    for(let i=0;i<(week?7:42);i++){
+      const date=new Date(first.getTime())
+      date.setDate(date.getDate()+i)
+      if (!week && date.getMonth()!==focus.getMonth()) continue
+      const d=batch(date), key=fields[metric], value=d[key]
+      const portion=value==null?null:value/(d.goals[key]||180)
+      const past=date.toDateString()===focus.toDateString()
+      const now=date.toDateString()===today.toDateString()
+      const future=date>today && !now
+      const c=colors[metric]
+      const shade=portion==null?0x191b20:portion===0?0x30343b:Math.min(1,portion)
+      const bg=shade>1?shade:[16,8,0].reduce((n,shift)=>n+(Math.round(((c>>shift)&255)*(0.22+0.62*shade))<<shift),0)
+      box((i%7-3.5)*pitch,130+Math.floor(i/7)*h,pitch-3,week?58:h-3,
+        String(date.getDate())+(d.pending?'·':d.count?'✓':''),future?null:()=>{focus=date;show('detail')},
+        future?0x686871:now?0xffa4ba:past?accent:0xffffff,future?0:bg,week?22:19,
+        future?null:()=>{focus=date;show('backup')})
+    }
+    if(week) {
+      const d=batch(focus)
+      box(-158,206,316,54,format(focus)+'  '+names[metric]+'  '+number(d[fields[metric]]),()=>show('detail'),colors[metric])
+      box(-160,273,320,36,'· 待同步    ✓ 已同步',null,muted,0,20)
+      box(-141,315,282,32,'左右滑动切换周',null,muted,0,19)
+    }
+    box(-116,round?367:374,108,46,'返回',close)
+    box(8,round?367:374,108,46,'备份',()=>show('backup'),accent)
+  }
+  function draw() {
+    count=0
+    if(page==='error'){
+      box(-155,160,310,64,'存储不足或文件异常',null,0xff9a94)
+      box(-128,244,256,58,'保留原记录并返回',close)
+    } else if(page==='delete'){
+      box(-154,105,308,52,'清除表上已同步备份？',null,0xffadab,0,23)
+      box(-160,164,320,49,'不会删除手机或待传记录',null,muted,0,21)
+      box(-148,246,141,60,'取消',()=>show('backup'))
+      box(7,246,141,60,'确认清除',()=>{journal.clearSynced();show('backup')},0xffadab,0x411f26)
+    } else if (page==='backup') backup()
+    else if (page==='settings'||page==='confirm') settings()
+    else if (page==='detail') detail()
+    else calendar()
+    for(let i=count;i<widgets.length;i++) widgets[i].setProperty(ui.prop.VISIBLE,false)
+  }
+  return {open:mode=>safe(()=>show(mode)),move:d=>safe(()=>move(d)),hide}
+}
+
+
+
+function sensorReader() {
+  const instances = {}
+  let livePulse = null
+  let listening = false
+  let lastPulseAt = 0
+
+  function read(name, method = 'getCurrent', ...args) {
+    try {
+      if (!instances[name]) instances[name] = new sensors[name]()
+      return instances[name][method](...args)
+    } catch (error) {
+      // A missing sensor or one denied category must not block other readings.
+      return undefined
+    }
+  }
+
+  function valid(value, minimum = 0, maximum = Infinity) {
+    return Number.isFinite(value) && value >= minimum && value <= maximum ? value : null
+  }
+
+  function onPulse() {
+    if (!listening) return
+    livePulse = valid(read('HeartRate'), 1)
+    lastPulseAt = Date.now()
+  }
+
+  function monitor(enabled) {
+    if (enabled === listening) return
+    listening = enabled
+    livePulse = null
+    read('HeartRate', enabled ? 'onCurrentChange' : 'offCurrentChange', onPulse)
+  }
+
+  function heart() {
+    if (livePulse !== null && (Date.now() - lastPulseAt > 15000 || read('Wear', 'getStatus') === 0)) {
+      livePulse = null
+    }
+    return { pulse: livePulse || valid(read('HeartRate', 'getLast'), 1), live: livePulse !== null }
+  }
+
+  function snapshot() {
+    const sleep = read('Sleep', 'getInfo') || {}
+    const measured = read('BloodOxygen') || {}
+    const stress = read('Stress') || {}
+    const temperature = read('BodyTemperature') || {}
+    const status = read('Workout', 'getStatus') || {}
+    const history = read('Workout', 'getHistory')
+    const workouts = Array.isArray(history) ? history.filter(item => item && Number.isFinite(item.startTime)) : []
+    const recent = workouts.reduce((latest, item) =>
+      !latest || item.startTime > latest.startTime ? item : latest, null)
+    let oxygen = measured.retCode === 2 ? valid(measured.value, 1, 100) : null
+    if (oxygen == null) {
+      const samples = read('BloodOxygen', 'getLastFewHour', 24)
+      if (Array.isArray(samples)) {
+        for (let i = samples.length - 1; i >= 0 && oxygen == null; i--) {
+          if (samples[i]) oxygen = valid(samples[i].spo2, 1, 100)
+        }
+      }
+    }
+    // Only count dated workouts intersecting today. Unknown timestamp units stay missing.
+    const now=Date.now(), midnight=new Date(now)
+    midnight.setHours(0,0,0,0)
+    const sessions=workouts.map(w=>{
+      const start=w.startTime>1e12?w.startTime:w.startTime*1000
+      return [Math.max(midnight.getTime(),start),Math.min(now,start+w.duration*1000)]
+    }).filter(([a,b])=>b>a).sort((a,b)=>a[0]-b[0])
+    let covered=0,end=0
+    for(const [a,b] of sessions){covered+=Math.max(0,b-Math.max(a,end));end=Math.max(end,b)}
+    const sleeping = valid(sleep.totalTime, 1)
+    return {
+      steps: valid(read('Step')),
+      ...heart(),
+      oxygen,
+      stress: valid(stress.value, 1, 100),
+      temperature: valid(temperature.current, 1),
+      energy: valid(read('Calorie')),
+      distance: valid(read('Distance')),
+      standing: valid(read('Stand')),
+      burning: valid(read('FatBurning')),
+      pai: valid(read('Pai', 'getToday')),
+      totalPai: valid(read('Pai', 'getTotal')),
+      sleep: sleeping,
+      deep: sleeping ? valid(sleep.deepTime, 0, sleeping) : null,
+      quality: sleeping ? valid(sleep.score, 1, 100) : null,
+      vo2: valid(status.vo2Max, 1),
+      load: valid(status.trainingLoad),
+      exercise:covered>0?Math.round(covered/60000):null,
+      workoutSeconds: recent ? valid(recent.duration) : null,
+      wear: valid(read('Wear', 'getStatus'), 0, 3)
+    }
+  }
+  return { snapshot, monitor, heart }
+}
+
+
+
+
+
+
+
+
+
+
+
+const colors = [0xff6884, 0xff6884, 0xffae57, 0xa7a4ff, 0x58d8c0, 0x81c5ff, 0x82ceff, 0x4edbff]
+const headings = ['今日概览', '心率与血氧', '今日活动', '睡眠记录', '运动与活力', '训练状态', '手机同步', '饮水记录']
+const pairing = headings.length - 2
+const hydration = headings.length - 1
+function number(value, suffix = '', decimals = 0) {
+  return value == null ? '—' : value.toFixed(decimals) + suffix
+}
+function duration(minutes) {
+  if (minutes == null) return '—'
+  return Math.floor(minutes / 60) + '时' + String(minutes % 60).padStart(2, '0') + '分'
+}
+
+Page({
+  build() {
+    const { width, height } = getDeviceInfo()
+    const cx = width / 2
+    const top = Math.round((height - 386) / 2)
+    let page = 0
+    const home=[]
+    let calendar, inside=false
+    function create(type,options) { const w=ui.createWidget(type,options);home.push(w);return w }
+    function open(mode) {
+      if(!journal) {hint.setProperty(ui.prop.TEXT,'存储不可用');return}
+      if(!calendar) calendar=calendarScreen(width,height,journal,link,(pair)=>{
+        inside=false
+        home.forEach(w=>w.setProperty(ui.prop.VISIBLE,true))
+        if(pair) page=pairing
+        reader.monitor(page===1)
+        refresh()
+      })
+      inside=true
+      reader.monitor(false)
+      home.forEach(w=>w.setProperty(ui.prop.VISIBLE,false))
+      calendar.open(mode)
+    }
+    let journal, link
+    let goals = {steps:8000, cups:8, ml:250, sleep:480, exercise:30}
+    let lastCapture = 0
+    let phoneSteps = null, selected = false
+    let cups = null
+    let yesterday = null
+    let lastChange = 0
+    let lastDelta = 0
+    const reader = sensorReader()
+    let data
+    function label(x, y, w, h, size, color) {
+      return create(ui.widget.TEXT, {
+        x: cx + x, y: top + y, w, h, text: '', text_size: size, color,
+        align_h: ui.align.CENTER_H, align_v: ui.align.CENTER_V
+      })
+    }
+    const title = label(-127, 0, 254, 37, 25, colors[0])
+    const value = label(-162, 39, 324, 69, 53, 0xffffff)
+    const caption = label(-169, 108, 338, 34, 22, 0xb3b7c4)
+    const bars = []
+    for (let i = 0; i < headings.length; i++) {
+      bars.push(create(ui.widget.FILL_RECT, {
+        x: cx - 97 + 25 * i, y: top + 151, w: 19, h: 6, radius: 3, color: 0x37373e
+      }))
+    }
+    const progress = []
+    for (let i = 0; i < 8; i++) {
+      progress.push(create(ui.widget.FILL_RECT, {
+        x: cx - 132 + 34 * i, y: top + 272, w: 26, h: 5, radius: 2, color: 0x000000
+      }))
+    }
+    const rows = [-1, 1].map(side => {
+      const left = side < 0 ? -170 : 6
+      create(ui.widget.FILL_RECT, {
+        x: cx + left, y: top + 176, w: 164, h: 91, radius: 23, color: 0x191b21
+      })
+      return {
+        value: label(left, 181, 164, 43, 28, 0xffffff),
+        caption: label(left, 226, 164, 33, 21, 0xb4b8c4)
+      }
+    })
+
+    function render() {
+      if(inside)return
+      const pulse = data.live ? '当前心率' : '最近心率'
+      const wear = ['未佩戴', '已佩戴', '运动中', '未知'][data.wear] || '未知'
+      const info = link ? link.info() : {message:'存储不可用',action:'重试'}
+      const usePhone = selected || (phoneSteps != null && data.steps == null)
+      const total = usePhone ? phoneSteps : data.steps
+      const pages = [
+        [number(total), (usePhone ? '手机汇总  /  ' : '今日步数  /  ') + String(goals.steps).replace(/(\d)(?=(\d{3})+$)/g, '$1,'), number(data.pulse), pulse + ' · 次/分', number(cups, ' 杯'), '已记饮水'],
+        [number(data.pulse), pulse + ' · 次/分', number(data.oxygen, '%'), '最近血氧', number(data.stress), '压力指数'],
+        [number(data.energy), '消耗 · 千卡', number(data.distance == null ? null : data.distance / 1000, ' km', 2), '距离', number(data.standing, ' 时'), '站立小时'],
+        [duration(data.sleep), '睡眠目标 · ' + duration(goals.sleep), duration(data.deep), '深度睡眠', number(data.quality), '睡眠评分'],
+        [number(data.pai), '今日 PAI  /  累计 ' + number(data.totalPai), number(data.burning, ' 分'), '燃脂时间', number(data.workoutSeconds == null ? null : data.workoutSeconds / 60, ' 分'), '上次运动'],
+        [number(data.vo2), '最大摄氧量 · ' + wear, number(data.load), '训练负荷', number(data.temperature, '℃', 1), '体表温度'],
+        [info.code ? String(info.code) : 'iPhone', info.message, number(goals.exercise,' 分'), '运动目标', '', ''],
+        [number(cups, ' 杯'), cups == null ? '饮水记录不可用' : cups >= goals.cups ? '已完成 ' + goals.cups + ' 杯目标' : '距目标还差 ' + (goals.cups - cups) + ' 杯', '', '', number(yesterday, ' 杯'), '昨日饮水']
+      ]
+      const current = pages[page]
+      calendarButton.setProperty(ui.prop.VISIBLE,page===0)
+      title.setProperty(ui.prop.VISIBLE,page!==0)
+      title.setProperty(ui.prop.TEXT, headings[page])
+      title.setProperty(ui.prop.MORE, { color: colors[page] })
+      value.setProperty(ui.prop.TEXT, current[0])
+      caption.setProperty(ui.prop.TEXT, current[1])
+      bars.forEach((bar, i) => bar.setProperty(ui.prop.MORE, { color: i === page ? colors[page] : 0x37373e }))
+      rows.forEach((row, i) => {
+        row.value.setProperty(ui.prop.TEXT, current[2 + i * 2])
+        row.caption.setProperty(ui.prop.TEXT, current[3 + i * 2])
+      })
+      const amount = page === 0 ? (total == null ? null : total * 8 / goals.steps) : page === hydration && cups != null ? cups * 8 / goals.cups : null
+      progress.forEach((bar, i) => bar.setProperty(ui.prop.MORE, {
+        color: amount == null ? 0 : i < Math.floor(amount) ? (page === 0 ? 0xffae57 : 0x4edbff) : 0x32343a
+      }))
+      undo.setProperty(ui.prop.VISIBLE, page === hydration)
+      connect.setProperty(ui.prop.VISIBLE, page === pairing)
+      if (page === pairing) connect.setProperty(ui.prop.MORE, {...connectOptions, text:info.action})
+      hint.setProperty(ui.prop.TEXT, cups == null ? '保存异常，请检查空间' : page === hydration
+        ? '约 ' + cups * goals.ml + ' / ' + goals.cups * goals.ml + ' mL' : '今日已记 ' + cups + ' 杯')
+    }
+
+    function refresh(delta = 0) {
+      try {
+        if (!journal) {
+          journal = syncJournal(new LocalStorage(),()=>getDiskInfo().free)
+          link = phoneLink(journal, () => refresh())
+        }
+        goals = journal.goals()
+        const now = new Date()
+        phoneSteps = journal.phoneSteps(now)
+        selected = journal.selected(now)
+        if (delta && lastDelta === delta && now.getTime() - lastChange >= 0 && now.getTime() - lastChange < 800) return
+        cups = journal.change(now, delta)
+        if (delta) {
+          lastChange = now.getTime()
+          lastDelta = delta
+        }
+        if (page === hydration) {
+          now.setDate(now.getDate() - 1)
+          try { yesterday = journal.change(now, 0) } catch (error) { yesterday = null }
+        }
+      } catch (error) {
+        cups = null
+      }
+      if (!delta) data = reader.snapshot()
+      if (journal && Date.now() - lastCapture > 60000) {
+        try {
+          journal.capture(new Date(), data)
+          lastCapture = Date.now()
+        } catch (_) { cups = null }
+      }
+      render()
+    }
+
+    function move(delta) {
+      page = (page + delta + headings.length) % headings.length
+      reader.monitor(page === 1)
+      refresh()
+    }
+
+    function button(x, w, text, color, action) {
+      return create(ui.widget.BUTTON, {
+        x: cx + x, y: top + 286, w, h: 63, radius: 31, text, text_size: 26,
+        color: 0xffffff, normal_color: color, press_color: 0x41566a, click_func: action
+      })
+    }
+    button(-145, 64, '‹', 0x282b32, () => move(-1))
+    button(-70, 140, '+ 一杯', 0x006d91, () => refresh(1))
+    button(81, 64, '›', 0x282b32, () => move(1))
+    const undo = create(ui.widget.BUTTON, {
+      x: cx - 170, y: top + 176, w: 164, h: 91, radius: 23, text: '减一杯', text_size: 25,
+      color: 0xff9eaa, normal_color: 0x321e24, press_color: 0x522832, click_func: () => {
+        if (page === hydration && cups > 0) refresh(-1)
+      }
+    })
+    const connectOptions = {
+      x: cx + 6, y: top + 176, w: 164, h: 91, radius: 23, text: '连接', text_size: 25,
+      color: 0x82ceff, normal_color: 0x162b40, press_color: 0x284865,
+      click_func: () => {
+        if (page !== pairing || !link) return
+        lastCapture = 0
+        refresh()
+        link.tap()
+      }
+    }
+    const connect = create(ui.widget.BUTTON, connectOptions)
+    const hint = label(-126, 355, 252, 30, 18, 0x989da8)
+    const calendarButton=create(ui.widget.BUTTON,{x:cx-118,y:top,w:236,h:37,radius:18,text:'今日概览 · 日历 ›',text_size:22,
+      normal_color:0x20141d,press_color:0x432236,color:0xff92ac,click_func:()=>open('month')})
+    onGesture(event=>{
+      if(event!==GESTURE_LEFT && event!==GESTURE_RIGHT)return false
+      const d=event===GESTURE_LEFT?1:-1
+      if(inside) calendar.move(d)
+      else move(d)
+      return true
+    })
+    function remind(){
+      try {
+        if(!journal)return
+        const state=journal.state()
+        if(!state.remind)return
+        journal.cleanup()
+        journal.snooze()
+        if(!inside)open('backup')
+        notify({title:'CampusCare',content:state.low?'剩余空间不足，请同步并释放空间。':'记录等待同步已满 7 天，请连接手机。',actions:[],vibrate:4})
+      } catch(_) {}
+    }
+    refresh()
+    remind()
+    let elapsed = 0
+    this.timer = setInterval(() => {
+      if (link) link.tick()
+      elapsed += 1
+      if(elapsed%300===0)remind()
+      if(inside && elapsed%60!==0)return
+      if (elapsed % 15 === 0) refresh()
+      else if (page === 1) {
+        Object.assign(data, reader.heart())
+        render()
+      }
+    }, 1000)
+    this.cleanup = () => { offGesture();reader.monitor(false); if (link) link.stop() }
+  },
+  onDestroy() {
+    clearInterval(this.timer)
+    if (this.cleanup) this.cleanup()
+  }
+})
+
+}
+mount('Amazfit GTR 4',466,466)
+mount('Amazfit GTS 4',390,450)
+</script>
+</html>

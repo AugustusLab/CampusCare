@@ -1,0 +1,44 @@
+name: CampusCare Neo
+on:
+  pull_request:
+    paths:
+      - 'CampusCareNeo/**'
+      - '.github/workflows/neo.yml'
+      - '华米手表交互预览.html'
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  zepp:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Check both watch layouts, sync and offline preview
+        working-directory: CampusCareNeo/ZeppWatch
+        run: |
+          node tests/watch.mjs
+          node tests/link.mjs
+          node tests/calendar.mjs
+          node tests/preview.mjs
+          node tests/html.mjs
+          git diff --exit-code -- ../../华米手表交互预览.html
+          unzip -t dist/CampusCare-1.4.0.zab
+  apple:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build iPhone and watchOS targets without signing
+        working-directory: CampusCareNeo
+        run: |
+          xcodebuild -version
+          xcodebuild -project CampusCareApp.xcodeproj -scheme CampusCareApp -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build

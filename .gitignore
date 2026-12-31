@@ -19,3 +19,12 @@ DerivedData/
 .env
 .env.*
 !.env.example
+
+# Local health records, backup copies and signing materials
+*.campuscare
+*.sqlite
+*.sqlite-*
+*.p12
+*.mobileprovision
+*.p8
+node_modules/
