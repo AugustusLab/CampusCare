@@ -42,6 +42,17 @@ struct BackupCenter: View {
     @State private var file: ArchiveExport?
     @State private var exporting = false
     private func size(_ n: Int64) -> String { ByteCountFormatter.string(fromByteCount:n,countStyle:.file) }
+    private func storageSummary(for report: DeviceReport) -> String {
+        let used = report.bytes.map { size(Int64($0)) } ?? "未知"
+        let free: String
+        if let bytes = report.free, bytes >= 0 {
+            free = size(bytes)
+        } else {
+            free = "设备未提供"
+        }
+        return "记录约 \(used) · 空闲 \(free)"
+    }
+
     private func perform() {
         do {
             switch action {
@@ -91,7 +102,7 @@ struct BackupCenter: View {
                             Text((report.source == "apple" ? "Apple Watch" : "Amazfit") + " · " + id.prefix(6)).bold()
                             Text("上报于 \(report.lastContact.formatted()) · 待传 \(report.pending) 条")
                             Text("已接收 \(model.archive.receipts.values.filter { $0.device == id }.count) 条")
-                            Text("记录约 " + (report.bytes.map { size(Int64($0)) } ?? "未知") + " · 空闲 " + (report.free.flatMap { $0 >= 0 ? size($0) : nil } ?? "设备未提供"))
+                            Text(storageSummary(for: report))
                         }.font(.footnote)
                     }
                 }
